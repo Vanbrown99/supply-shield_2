@@ -1,0 +1,58 @@
+# Supply-Shield stack: application + MySQL 8.4 + Adminer.
+#   cp .env.example .env    (then set the passwords)
+#   docker compose up -d --build
+# Dashboard: http://127.0.0.1:8000 · Adminer: http://127.0.0.1:8081 · MySQL Workbench: 127.0.0.1:3306
+name: supply-shield
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-supply_shield}
+      MYSQL_USER: ${MYSQL_USER:-shield}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306" # for MySQL Workbench on the host
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 120s # the first boot initializes the data directory and can be slow
+
+  app:
+    build: .
+    image: supply-shield:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SUPPLY_SHIELD_DB_HOST: db
+      SUPPLY_SHIELD_DB_PORT: "3306"
+      SUPPLY_SHIELD_DB_NAME: ${MYSQL_DATABASE:-supply_shield}
+      SUPPLY_SHIELD_DB_USER: ${MYSQL_USER:-shield}
+      SUPPLY_SHIELD_DB_PASSWORD: ${MYSQL_PASSWORD}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    volumes:
+      - app-data:/data # supply-shield.json (language FR/EN, thresholds, weights)
+
+  adminer:
+    image: adminer:latest
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    ports:
+      - "127.0.0.1:${ADMINER_PORT:-8081}:8080"
+
+volumes:
+  mysql-data:
+  app-data:

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "supply-shield"
+version = "1.0.0"
+description = "Software supply chain vulnerability detection and risk assessment platform"
+requires-python = ">=3.11"
+dependencies = ["fastapi>=0.110", "uvicorn>=0.29", "SQLAlchemy>=2.0", "PyMySQL>=1.1", "cryptography>=42"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+supply-shield = "supply_shield.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["supply_shield*"]
+
+[tool.setuptools.package-data]
+supply_shield = ["locales/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

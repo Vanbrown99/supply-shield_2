@@ -1,0 +1,16 @@
+{
+  "language": "fr",
+  "fail_on": "high",
+  "offline": false,
+  "include_dev": true,
+  "typosquat_detection": true,
+  "cache_ttl_hours": 24,
+  "osv_url": "https://api.osv.dev",
+  "weights": {
+    "transitive_factor": 0.85,
+    "dev_factor": 0.6,
+    "no_fix_factor": 1.15,
+    "unpinned_penalty": 10.0,
+    "typosquat_weight": 60.0
+  }
+}

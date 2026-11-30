@@ -1,0 +1,15 @@
+**/.venv
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+dashboard/dist
+backend/build
+backend/*.egg-info
+backend/tests
+.git
+.github
+.env
+docs
+examples
+*.sarif

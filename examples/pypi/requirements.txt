@@ -1,0 +1,8 @@
+# Demo Python service
+django==3.2.0
+requests==2.19.0
+PyYAML==5.3
+urllib3==1.26.4
+colourama==0.1.0   # typosquat of "colorama"
+flask>=1.0
+pytest==8.3.3

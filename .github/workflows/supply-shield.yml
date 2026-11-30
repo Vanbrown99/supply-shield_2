@@ -1,0 +1,49 @@
+# Supply-Shield CI gate: fails the build when a dependency reaches the configured risk level,
+# publishes findings to GitHub Code Scanning (SARIF) and archives the CycloneDX SBOM.
+name: supply-shield
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1" # weekly re-scan: new CVEs appear for unchanged dependencies
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Supply-Shield
+        run: pip install ./backend
+
+      - name: Scan dependencies
+        # Language and threshold come from supply-shield.json; flags override them.
+        run: >
+          supply-shield scan . --no-color
+          --sarif supply-shield.sarif
+          --sbom sbom.cdx.json
+          --fail-on high
+          --exclude "examples/*"
+
+      - name: Upload SARIF to Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: supply-shield.sarif
+
+      - name: Archive SBOM
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.cdx.json

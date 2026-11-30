@@ -1,0 +1,21 @@
+version = 3
+
+[[package]]
+name = "demo-cli"
+version = "0.1.0"
+dependencies = ["time", "smallvec", "regex"]
+
+[[package]]
+name = "time"
+version = "0.1.43"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "smallvec"
+version = "1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "regex"
+version = "1.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
