@@ -9,7 +9,7 @@
 | Base de vulnérabilités / Vulnerability DB | [OSV.dev](https://osv.dev) (GHSA, PYSEC, GO, RUSTSEC, NVD aliases, **MAL-** malicious packages) |
 | Sorties / Outputs | Console, JSON, **CycloneDX 1.5 SBOM**, **SARIF 2.1.0** |
 | Interfaces | CLI (CI gate), REST API (FastAPI), web dashboard (TypeScript/Vite) |
-| Base de données / Database | **MySQL 8.4** (Docker) — scan history, per-package findings, risk trends, OSV cache · SQLite fallback for local/CI use |
+| Base de données / Database | **MySQL** (your own server, e.g. localhost:3307 — or the bundled MySQL 8.4 container) — scan history, per-package findings, risk trends, OSV cache · SQLite fallback for local/CI use |
 | Déploiement / Deployment | **Docker** multi-stage image + `docker compose` (app + MySQL + Adminer) |
 | Langues / Languages | Français 🇫🇷 / English 🇬🇧, configurable per project |
 
@@ -51,18 +51,28 @@ Limites / Limits: Oracle Linux and Windows/macOS system packages are not in OSV 
 
 ## 🐳 Docker + MySQL (recommandé / recommended)
 
+L'application utilise **votre serveur MySQL existant** (par ex. l'instance locale de MySQL Workbench), réglé dans `.env` ; la base `supply_shield` est créée automatiquement.
+The app uses **your existing MySQL server** (e.g. MySQL Workbench's local instance), configured in `.env`; the `supply_shield` database is created automatically.
+
 ```powershell
-Copy-Item .env.example .env        # puis changez les mots de passe / then change the passwords
+Copy-Item .env.example .env        # DB_HOST / DB_PORT / DB_USER / DB_PASSWORD (default: localhost:3307, root, no password)
 docker compose up -d --build
 ```
+
+| `.env` | Défaut / Default | Rôle / Purpose |
+|---|---|---|
+| `DB_HOST` | `host.docker.internal` | This computer, seen from the containers |
+| `DB_PORT` | `3307` | Port of your MySQL server |
+| `DB_USER` / `DB_PASSWORD` | `root` / *(empty)* | Account used by the app (needs `CREATE` for the automatic database creation) |
+| `DB_NAME` | `supply_shield` | Database name |
 
 | Service | URL | Rôle / Purpose |
 |---|---|---|
 | `app` | http://127.0.0.1:8000 | Tableau de bord + API / dashboard + API |
-| `db` | `127.0.0.1:3306` | MySQL 8.4 (volume `mysql-data`) |
-| `adminer` | http://127.0.0.1:8081 | Interface web MySQL / MySQL web UI (server `db`) |
+| `adminer` | http://127.0.0.1:8081 | Interface web MySQL / MySQL web UI (server prefilled from `.env`) |
+| `db` *(optional)* | `127.0.0.1:3306` | Bundled MySQL 8.4, only with `docker compose --profile bundled-db up -d` — then set `DB_HOST=db`, `DB_PORT=3306`, `DB_USER=shield`, `DB_PASSWORD=<MYSQL_PASSWORD>` |
 
-**MySQL Workbench** : *Database → Connect to Database* · Hostname `127.0.0.1` · Port `3306` · Username = `MYSQL_USER` · Password = `MYSQL_PASSWORD` (from `.env`) · Default Schema `supply_shield`.
+**MySQL Workbench** : la connexion qui pointe vers ce serveur (ex. *Local instance* : `localhost`, port `3307`, `root`) affiche directement le schéma `supply_shield`. / Your existing connection to that server shows the `supply_shield` schema directly.
 Requêtes prêtes à l'emploi / ready-made queries: [docker/mysql/workbench-queries.sql](docker/mysql/workbench-queries.sql) (trends, current risky packages, packages shared across projects, malicious/typosquats, risk delta, cache usage).
 
 | Table / View | Contenu / Content |
@@ -80,7 +90,8 @@ docker run --rm -v "${PWD}:/workspace" supply-shield:latest scan /workspace --ex
 ```
 
 Paramètres (langue incluse) dans le volume `app-data` (`/data/supply-shield.json`), modifiables depuis la page *Paramètres*.
-`docker compose down` conserve les données ; `docker compose down -v` les **supprime**.
+Les données sont dans votre serveur MySQL : `docker compose down` n'y touche pas. Avec le MySQL intégré, `docker compose down -v` **supprime** sa base.
+The data lives in your MySQL server: `docker compose down` does not touch it. With the bundled MySQL, `docker compose down -v` **deletes** its database.
 
 ---
 
@@ -154,10 +165,10 @@ Exit codes: `0` gate passed · `1` gate failed · `2` usage error.
 
 ```powershell
 cd backend;   .\.venv\Scripts\pip install -r requirements-dev.txt
-              .\.venv\Scripts\python -m pytest            # 113 tests on SQLite (no network: OSV is mocked, network checks use local fake services)
+              .\.venv\Scripts\python -m pytest            # 113 tests on SQLite (+1 MySQL-only skipped; OSV mocked, network checks use local fake services)
 # + MySQL variants of the storage tests, against the Docker database:
-$env:SUPPLY_SHIELD_TEST_DATABASE_URL = "mysql+pymysql://shield:<MYSQL_PASSWORD>@127.0.0.1:3306/supply_shield?charset=utf8mb4"
-              .\.venv\Scripts\python -m pytest            # 118 tests
+$env:SUPPLY_SHIELD_TEST_DATABASE_URL = "mysql+pymysql://root:@127.0.0.1:3307/supply_shield?charset=utf8mb4"
+              .\.venv\Scripts\python -m pytest            # 119 tests
 cd dashboard; npm run dev                                 # Vite dev server on :5173, proxies /api to :8000
 ```
 

@@ -158,20 +158,22 @@ flowchart TB
 flowchart LR
   subgraph Hôte["Poste / serveur (ports liés à 127.0.0.1)"]
     B([Navigateur]) -->|:8000| APP
-    WB([MySQL Workbench]) -->|:3306| DBC
+    WB([MySQL Workbench<br/>Local instance]) -->|localhost:3307| DBC
     B -->|:8081| ADM
+    DBC[(MySQL de l'hôte<br/>:3307, base supply_shield)]
     subgraph Compose["docker compose — projet supply-shield"]
       APP[app<br/>supply-shield:latest<br/>FastAPI + tableau de bord<br/>utilisateur non-root]
-      DBC[(db<br/>mysql:8.4<br/>utf8mb4)]
       ADM[adminer]
-      APP -->|PyMySQL| DBC
-      ADM --> DBC
+      OPT[(db — optionnel<br/>profil bundled-db<br/>mysql:8.4)]
     end
-    V1[(volume mysql-data)] --- DBC
+    APP -->|PyMySQL via host.docker.internal| DBC
+    ADM --> DBC
     V2[(volume app-data<br/>supply-shield.json)] --- APP
   end
   APP -->|HTTPS| OSV[(api.osv.dev)]
 ```
+
+La base est par défaut **le serveur MySQL déjà présent sur le poste** (celui de MySQL Workbench), joint depuis les conteneurs par `host.docker.internal` ; les paramètres (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`) sont dans `.env`, et la base `supply_shield` est créée au premier démarrage si le compte en a le droit. Un conteneur MySQL 8.4 reste disponible pour les postes qui n'en ont pas (`--profile bundled-db`).
 
 La CLI garde un mode autonome : en CI, sans serveur MySQL, elle utilise un fichier SQLite local. Si la base configurée est injoignable, l'analyse s'exécute quand même, sans cache ni historique. La barrière CI ne dépend donc jamais de la disponibilité de la base.
 
@@ -637,7 +639,7 @@ Un outil de sécurité traite par nature des **données hostiles**. Mesures mise
 | Collecte sur un serveur de production | `host-scan` ne fait que lire des fichiers ; la seule commande lancée est `rpm -qa` (requête), et seulement pour l'ancien format de base rpm |
 | Exposition réseau | Serveur lié à `127.0.0.1` par défaut ; en Docker, les ports de l'application, de MySQL et d'Adminer ne sont publiés que sur `127.0.0.1` |
 | Injection SQL | Requêtes paramétrées (SQLAlchemy Core), pour MySQL comme pour SQLite |
-| Secrets | Mots de passe MySQL dans `.env`, exclu de Git et de l'image Docker (`.dockerignore`) ; `docker compose` refuse de démarrer s'ils sont absents (`${VAR:?}`) ; compte applicatif MySQL distinct de `root`, limité au schéma `supply_shield` |
+| Secrets | Paramètres de connexion dans `.env`, exclu de Git et de l'image Docker (`.dockerignore`). Sur ce poste de développement, le compte `root` sans mot de passe du MySQL local est utilisé, comme dans MySQL Workbench ; le serveur n'écoute que localement. En production : compte dédié limité au schéma `supply_shield` et mot de passe fort (`DB_USER` / `DB_PASSWORD`) |
 | Compromission du conteneur | Image `python:3.13-slim` minimale, exécution sous un utilisateur **non-root** (UID 10001), sans outils de build (l'étape Node est jetée) |
 | Chaîne d'approvisionnement de l'outil lui-même | Moteur d'analyse sans dépendance tierce ; dépendances figées (`requirements.txt`, `package-lock.json` avec `npm ci`) ; tableau de bord sans dépendance d'exécution. Supply-Shield s'analyse lui-même en CI (note A, §9.4). |
 
@@ -672,7 +674,7 @@ backend/
     storage.py       persistance SQLAlchemy (MySQL / SQLite) : historique, constats, tendances, cache OSV
     api.py           FastAPI + service des fichiers statiques
     cli.py           commandes scan / config / serve / cache-purge
-  tests/             118 tests pytest (113 sur SQLite + 5 variantes MySQL)
+  tests/             119 tests pytest (113 sur SQLite + 6 propres à MySQL)
   requirements.txt   dépendances d'exécution figées ; requirements-dev.txt : + pytest, httpx
 dashboard/
   src/ main.ts  i18n.ts  api.ts  types.ts  style.css
@@ -709,16 +711,19 @@ supply-shield.json   paramètres du projet
 
 | Service | Image | Rôle | Port hôte |
 |---|---|---|---|
-| `db` | `mysql:8.4` | Base de données, `utf8mb4`, volume `mysql-data`, *healthcheck* `mysqladmin ping` | `127.0.0.1:3306` (MySQL Workbench) |
-| `app` | `supply-shield:latest` | API et tableau de bord ; démarre seulement quand `db` est *healthy* | `127.0.0.1:8000` |
-| `adminer` | `adminer` | Interface web d'administration MySQL | `127.0.0.1:8081` |
+| `app` | `supply-shield:latest` | API et tableau de bord ; se connecte au MySQL défini dans `.env` (par défaut celui de l'hôte, `host.docker.internal:3307`, `root`) et réessaie environ une minute au démarrage | `127.0.0.1:8000` |
+| `adminer` | `adminer` | Interface web d'administration MySQL, serveur prérempli depuis `.env` | `127.0.0.1:8081` |
+| `db` (profil `bundled-db`, optionnel) | `mysql:8.4` | MySQL intégré pour les postes sans serveur : `utf8mb4`, volume `mysql-data`, *healthcheck* `mysqladmin ping` ; `app` l'attend seulement s'il est activé (`depends_on … required: false`) | `127.0.0.1:3306` |
 
 ```powershell
-Copy-Item .env.example .env      # définir MYSQL_PASSWORD et MYSQL_ROOT_PASSWORD
+Copy-Item .env.example .env      # DB_HOST / DB_PORT / DB_USER / DB_PASSWORD (défaut : localhost:3307, root, sans mot de passe)
 docker compose up -d --build
+# sans MySQL sur le poste : docker compose --profile bundled-db up -d --build  (et DB_HOST=db, DB_PORT=3306 dans .env)
 ```
 
-Le premier démarrage de MySQL initialise le répertoire de données et peut prendre plusieurs minutes sur un poste Windows. La fenêtre du *healthcheck* (`start_period` 120 s, 60 essais) en tient compte.
+Le passage du MySQL intégré au serveur de l'hôte a été effectué par **migration** des données (11 analyses, 226 constats, 854 entrées de cache, recomptées table par table), puis vérifié de bout en bout : une analyse lancée depuis le tableau de bord apparaît bien dans la base `supply_shield` du port 3307.
+
+Le premier démarrage du MySQL intégré initialise le répertoire de données et peut prendre plusieurs minutes sur un poste Windows. La fenêtre du *healthcheck* (`start_period` 120 s, 60 essais) en tient compte.
 
 ---
 
@@ -726,7 +731,7 @@ Le premier démarrage de MySQL initialise le répertoire de données et peut pre
 
 ### 8.1 Stratégie
 
-- **Tests unitaires et d'intégration** (`pytest`) **sans réseau** : un faux client OSV (`FakeOSV`) fournit des avis déterministes. 113 tests s'exécutent sur SQLite ; si `SUPPLY_SHIELD_TEST_DATABASE_URL` est défini, les tests de persistance sont **rejoués sur MySQL** (118 tests). Chaque test MySQL nettoie ses propres données. Les contrôles réseau sont testés contre de **faux services locaux** (bannière SSH, Redis sans authentification, Apache 2.4.49, serveur TLS au certificat auto-signé expiré généré à la volée) : aucun test ne sort de la machine.
+- **Tests unitaires et d'intégration** (`pytest`) **sans réseau** : un faux client OSV (`FakeOSV`) fournit des avis déterministes. 113 tests s'exécutent sur SQLite ; si `SUPPLY_SHIELD_TEST_DATABASE_URL` est défini, les tests de persistance sont **rejoués sur MySQL** (119 tests). Chaque test MySQL nettoie ses propres données. Les contrôles réseau sont testés contre de **faux services locaux** (bannière SSH, Redis sans authentification, Apache 2.4.49, serveur TLS au certificat auto-signé expiré généré à la volée) : aucun test ne sort de la machine.
 - **Test de bout en bout** réel contre `api.osv.dev` sur les exemples, via la CLI puis via la pile Docker (application et MySQL).
 - **Validation du tableau de bord** dans un navigateur piloté (Playwright) : téléversement de 4 manifestes, analyse, dépliage d'un constat, bascule FR → EN, enregistrement des paramètres, historique, tendances.
 - **Validation SQL** : le fichier `workbench-queries.sql` est exécuté tel quel dans le conteneur MySQL.
@@ -752,9 +757,9 @@ Le premier démarrage de MySQL initialise le répertoire de données et peut pre
 
 ```
 $ python -m pytest                                   # SQLite
-113 passed in 11.8s
+113 passed, 1 skipped in 8.1s
 $ SUPPLY_SHIELD_TEST_DATABASE_URL=mysql+pymysql://… python -m pytest
-118 passed in 20.2s                                  # 3 exécutions consécutives identiques
+119 passed in 12.0s
 ```
 
 ---
@@ -900,7 +905,7 @@ Supply-Shield répond à la problématique posée par une chaîne complète, de 
 - **serveurs** : paquets système Linux (Debian, Ubuntu, Alpine, famille RHEL, SUSE…), analyse de l'hôte, des images de conteneur et des services réseau exposés, dans le même modèle de rapport ;
 - **accessibilité** : interface entièrement bilingue français/anglais, réglable dans les paramètres du projet et cohérente entre le tableau de bord, la ligne de commande et les rapports.
 
-L'architecture hybride Python/TypeScript, articulée autour de contrats JSON et de catalogues de traduction partagés, garde le moteur d'analyse sans dépendance tierce, testable hors ligne (118 tests, sur SQLite et MySQL) et extensible à de nouveaux écosystèmes et de nouveaux signaux de risque.
+L'architecture hybride Python/TypeScript, articulée autour de contrats JSON et de catalogues de traduction partagés, garde le moteur d'analyse sans dépendance tierce, testable hors ligne (119 tests, sur SQLite et MySQL) et extensible à de nouveaux écosystèmes et de nouveaux signaux de risque.
 
 ---
 
@@ -954,7 +959,7 @@ supply-shield net-scan HÔTE|CIDR... [--ports 22,80,8000-8100] [--timeout 1.5] [
 
 ### D. Connexion MySQL Workbench
 
-*Database → Connect to Database…* : Hostname `127.0.0.1`, Port `3306`, Username `MYSQL_USER` et mot de passe `MYSQL_PASSWORD` (fichier `.env`), Default Schema `supply_shield`. Ouvrir ensuite `docker/mysql/workbench-queries.sql`.
+La connexion MySQL Workbench qui pointe vers le serveur configuré dans `.env` suffit ; par défaut, *Local instance* : Hostname `localhost`, Port `3307`, Username `root`, mot de passe vide. Le schéma `supply_shield` (tables `scans`, `scan_findings`, `osv_cache` et vues `v_project_trends`, `v_latest_risky_packages`) y apparaît. Ouvrir ensuite `docker/mysql/workbench-queries.sql`.
 
 ### E. Glossaire
 

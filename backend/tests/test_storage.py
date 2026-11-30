@@ -117,6 +117,21 @@ def test_long_os_ecosystem_names_are_stored(store):
     assert eco == "openSUSE:Leap 15.5"
 
 
+def test_missing_mysql_database_is_created():
+    url = os.environ.get("SUPPLY_SHIELD_TEST_DATABASE_URL")
+    if not url or not url.startswith("mysql"):
+        pytest.skip("MySQL only")
+    from sqlalchemy.engine import make_url
+    name = "ss_autotest_" + uuid.uuid4().hex[:8]
+    store = Store(make_url(url).set(database=name).render_as_string(hide_password=False))
+    try:
+        assert store.list() == [] and store.dialect == "mysql"
+    finally:
+        with store.engine.begin() as conn:
+            conn.execute(text(f"DROP DATABASE `{name}`"))
+        store.engine.dispose()
+
+
 def test_database_url_resolution(monkeypatch, tmp_path):
     for var in ("SUPPLY_SHIELD_DATABASE_URL", "SUPPLY_SHIELD_DB_HOST", "SUPPLY_SHIELD_DB"):
         monkeypatch.delenv(var, raising=False)

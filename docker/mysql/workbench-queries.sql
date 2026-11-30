@@ -1,6 +1,6 @@
 -- Supply-Shield: useful queries for MySQL Workbench (or Adminer: http://127.0.0.1:8081).
--- Connection: host 127.0.0.1, port 3306, user/password from .env (MYSQL_USER / MYSQL_PASSWORD),
--- default schema `supply_shield`.
+-- Connection: the MySQL server configured in .env (default: localhost, port 3307, user root,
+-- no password, i.e. Workbench's "Local instance"), schema `supply_shield`.
 USE supply_shield;
 
 -- 1. Risk trend of every project (one row per scan)

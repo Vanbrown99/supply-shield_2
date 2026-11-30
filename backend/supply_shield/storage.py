@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -21,7 +22,7 @@ from typing import Any, Iterable
 from sqlalchemy import (Boolean, Column, DateTime, Float, ForeignKey, Integer, MetaData, String, Table, Text,
                         create_engine, delete, func, insert, select, text)
 from sqlalchemy.dialects import mysql
-from sqlalchemy.engine import URL, Engine
+from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.pool import StaticPool
 
@@ -155,10 +156,34 @@ class Store:
             try:
                 self._create_schema()
                 break
-            except OperationalError:
+            except OperationalError as exc:
+                if self._create_missing_database(exc):
+                    self._create_schema()
+                    break
                 if attempt == connect_retries - 1:
                     raise
                 time.sleep(retry_delay)
+
+    def _create_missing_database(self, exc: OperationalError) -> bool:
+        """MySQL error 1049 (unknown database): create it, when the account is allowed to."""
+        if self.dialect != "mysql" or getattr(exc.orig, "args", [None])[0] != 1049:
+            return False
+        url = make_url(self.url)
+        name = url.database
+        if not name or not re.fullmatch(r"[A-Za-z0-9_$]+", name):
+            return False
+        server_url = URL.create(url.drivername, username=url.username, password=url.password, host=url.host,
+                                port=url.port, query=url.query)  # same server, no database selected
+        server = create_engine(server_url, pool_pre_ping=True)
+        try:
+            with server.begin() as conn:
+                conn.execute(text(f"CREATE DATABASE IF NOT EXISTS `{name}` "
+                                  "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
+        except OperationalError:
+            return False
+        finally:
+            server.dispose()
+        return True
 
     @property
     def dialect(self) -> str:
